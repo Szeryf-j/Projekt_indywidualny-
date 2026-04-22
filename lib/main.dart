@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import "package:shared_preferences/shared_preferences.dart";
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const MyApp());
@@ -7,10 +7,6 @@ void main() {
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
-  static void logout(BuildContext context) {
-    final state = context.findAncestorStateOfType<_MyAppState>();
-    state?.logout();
-  }
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -20,49 +16,74 @@ class _MyAppState extends State<MyApp> {
   bool _loading = true;
   bool _isLogged = false;
   String? _savedLogin;
+
   @override
   void initState() {
     super.initState();
-    checkLoginStatus();
+    _checkLoginStatus();
   }
 
-  Future<void> logout() async {
+  Future<void> _checkLoginStatus() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    setState(() {
-      _isLogged = false;
-      _savedLogin = null;
-      _loading = false;
-    });
-  }
+    final bool isLogged = prefs.getBool('isLogged') ?? false;
+    final String? login = prefs.getString('login');
 
-  Future<void> checkLoginStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    final logged = prefs.getBool('isLogged') ?? false;
-    final login = prefs.getString('login');
     setState(() {
-      _isLogged = logged && login != null && login.isNotEmpty;
+      _isLogged = isLogged && login != null && login.isNotEmpty;
       _savedLogin = login;
       _loading = false;
     });
   }
 
+  Future<void> _loginUser(String login, String password) async {
+    if (login.isEmpty || password.isEmpty) {
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('isLogged', true);
+    await prefs.setString('login', login);
+
+    setState(() {
+      _isLogged = true;
+      _savedLogin = login;
+    });
+  }
+
+  Future<void> _logoutUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('isLogged', false);
+    await prefs.remove('login');
+
+    setState(() {
+      _isLogged = false;
+      _savedLogin = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_loading == true) {
+    if (_loading) {
       return const MaterialApp(
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
-    if (_isLogged && _savedLogin != null) {
-      return MaterialApp(home: WelcomeScreen(login: _savedLogin!));
-    }
-    return const MaterialApp(home: LoginScreen());
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home:
+          _isLogged && _savedLogin != null
+              ? WelcomeScreen(login: _savedLogin!, onLogout: _logoutUser)
+              : LoginScreen(onLogin: _loginUser),
+    );
   }
 }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final Future<void> Function(String login, String password) onLogin;
+
+  const LoginScreen({super.key, required this.onLogin});
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -70,95 +91,87 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController loginController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    loginController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  void _clearFields() {
+    setState(() {
+      loginController.clear();
+      passwordController.clear();
+    });
+  }
+
+  Future<void> _handleLogin() async {
+    final login = loginController.text.trim();
+    final password = passwordController.text;
+
+    if (login.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Uzupełnij login i hasło')));
+      return;
+    }
+
+    await widget.onLogin(login, password);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Pierwsza Aplikacja Flutter')),
-      body: Stack(
-        children: [
-          Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const Text('Witaj', style: TextStyle(fontSize: 20)),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: 300,
-                    child: TextField(
-                      controller: loginController,
-                      decoration: const InputDecoration(
-                        labelText: 'Login',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(10)),
-                          borderSide: BorderSide(color: Colors.black, width: 2),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                      ),
-                    ),
+      appBar: AppBar(title: const Text('Ekran logowania')),
+      body: Center(
+        child: SizedBox(
+          width: 350,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Logowanie użytkownika',
+                  style: TextStyle(fontSize: 24),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: loginController,
+                  decoration: const InputDecoration(
+                    labelText: 'Login',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: 300,
-                    child: TextField(
-                      controller: passwordController,
-                      decoration: const InputDecoration(
-                        labelText: 'Hasło ',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(10)),
-                          borderSide: BorderSide(color: Colors.blue, width: 2),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                      ),
-                    ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Hasło',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 40),
-                  ElevatedButton(
-                    onPressed: () async {
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setString("login", loginController.text);
-                      await prefs.setBool('isLogged', true);
-                      if (!mounted) return;
-                      Navigator.push(
-                        this.context,
-                        MaterialPageRoute(
-                          builder:
-                              (context) =>
-                                  WelcomeScreen(login: loginController.text),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ElevatedButton(
+                      onPressed: _handleLogin,
+                      child: const Text('Zaloguj'),
                     ),
-                    child: const Text('Zaloguj'),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 12),
+                    OutlinedButton(
+                      onPressed: _clearFields,
+                      child: const Text('Wyczyść'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          Align(
-            alignment: Alignment.bottomLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    loginController.clear();
-                    passwordController.clear();
-                  });
-                },
-                icon: const Icon(Icons.delete),
-                label: const Text("Wyczyść"),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -166,33 +179,23 @@ class _LoginScreenState extends State<LoginScreen> {
 
 class WelcomeScreen extends StatelessWidget {
   final String login;
-  const WelcomeScreen({super.key, required this.login});
+  final Future<void> Function() onLogout;
+
+  const WelcomeScreen({super.key, required this.login, required this.onLogout});
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(),
-      body: Stack(
-        children: [
-          Align(
-            alignment: Alignment.topCenter,
-
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text('Witaj, $login', style: const TextStyle(fontSize: 20)),
-                  ElevatedButton(
-                    onPressed: () async {
-                      MyApp.logout(context);
-                    },
-                    child: const Text('Wyloguj się'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+      appBar: AppBar(title: const Text('Panel użytkownika')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Cześć, $login', style: const TextStyle(fontSize: 24)),
+            const SizedBox(height: 20),
+            ElevatedButton(onPressed: onLogout, child: const Text('Wyloguj')),
+          ],
+        ),
       ),
     );
   }
